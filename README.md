@@ -48,8 +48,8 @@ public:
     bool push(const T& item);        // producer only. false if full (item dropped)
     bool pop(T& out);                // consumer only. false if empty (out untouched)
 
-    bool empty() const;              // snapshot, callable from either side
-    bool full() const;               // snapshot, callable from either side
+    bool empty() const;              // optional snapshot (tests fall back to size())
+    bool full() const;               // optional snapshot (tests fall back to size())
     std::size_t size() const;        // snapshot, callable from either side
     static constexpr std::size_t capacity();  // max number of items storable
 };

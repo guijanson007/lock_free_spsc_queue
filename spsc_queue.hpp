@@ -33,37 +33,44 @@ public:
     // Producer only. Returns false (and drops the item) if the queue is full.
     bool push(const T &item)
     {
-        if (full())
+        auto tailCursor = m_tail.load(std::memory_order_relaxed);
+        auto headCursor = m_head.load(std::memory_order_acquire);
+
+        if (full(tailCursor, headCursor))
             return false;
 
-        // placement new to avoid heap allocation
-        // ::new (data[tail % capacity()]) T(item);
 
-        std::construct_at(&data[tail % capacity()].value, item);
+        std::construct_at(&data[tailCursor % capacity()].value, item);
 
-        tail++;
+        m_tail.store(tailCursor + 1, std::memory_order_release);
         return true;
     }
 
     // Consumer only. Returns false if the queue is empty; `out` is left untouched.
     bool pop(T &out)
     {
-        if (empty())
+        auto tailCursor = m_tail.load(std::memory_order_acquire);
+        auto headCursor = m_head.load(std::memory_order_relaxed);
+
+        if (empty(tailCursor, headCursor))
             return false;
 
-        std::construct_at(&out, data[head % capacity()].value);
-        std::destroy_at(&data[head % capacity()].value);
-        head++;
-        return true; // TODO
+        std::construct_at(&out, data[headCursor % capacity()].value);
+        std::destroy_at(&data[headCursor % capacity()].value);
+        m_head.store(headCursor + 1, std::memory_order_release);
+        return true;
     }
 
     // Snapshots: may be stale by the time the caller looks at them.
-    [[nodiscard]] bool empty() const { return tail == head; } // TODO
-    [[nodiscard]] bool full() const { return (tail - head) >= capacity(); } // TODO
-    [[nodiscard]] std::size_t size() const { return tail - head; } // TODO
+    [[nodiscard]] bool empty(std::size_t tailCursor, std::size_t headCursor) const { return tailCursor == headCursor; }
+    [[nodiscard]] bool full(std::size_t tailCursor, std::size_t headCursor) const
+    {
+        return (tailCursor - headCursor) >= capacity();
+    }
+    [[nodiscard]] std::size_t size() const { return m_tail - m_head; }
 
     // Maximum number of items the queue can hold at once.
-    static constexpr std::size_t capacity() { return Capacity; } // TODO
+    static constexpr std::size_t capacity() { return Capacity; }
 
 #ifdef SPSC_PART2
     // Producer only. Copies up to n items; returns how many were written.
@@ -77,7 +84,7 @@ public:
                 return written;
             written++;
         }
-        return written; // TODO
+        return written;
     }
 
     // Consumer only. Copies up to n items; returns how many were read.
@@ -92,7 +99,7 @@ public:
             read++;
         }
 
-        return read; // TODO
+        return read;
     }
 #endif
 
@@ -108,6 +115,6 @@ private:
         ~Slot() noexcept {}
     };
     Slot data[Capacity];
-    std::atomic<std::size_t> tail{0};
-    std::atomic<std::size_t> head{0};
+    std::atomic<std::size_t> m_tail{0};
+    std::atomic<std::size_t> m_head{0};
 };

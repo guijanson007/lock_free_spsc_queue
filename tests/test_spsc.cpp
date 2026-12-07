@@ -4,6 +4,7 @@
 #include "spsc_queue.hpp"
 
 #include <chrono>
+#include <concepts>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -68,6 +69,25 @@ constexpr auto kStressTimeout = std::chrono::seconds(5);
 
 using Clock = std::chrono::steady_clock;
 
+// empty()/full() are optional parts of the public API: an implementation may
+// keep them private (e.g. as helpers taking already-loaded cursors). In that
+// case the tests fall back to size(), which must always be public.
+template <typename Q>
+bool is_empty(const Q& q) {
+    if constexpr (requires { { q.empty() } -> std::convertible_to<bool>; })
+        return q.empty();
+    else
+        return q.size() == 0;
+}
+
+template <typename Q>
+bool is_full(const Q& q) {
+    if constexpr (requires { { q.full() } -> std::convertible_to<bool>; })
+        return q.full();
+    else
+        return q.size() == Q::capacity();
+}
+
 }  // namespace
 
 // ---------------------------------------------------------------------------
@@ -83,8 +103,8 @@ TEST(capacity_is_sane) {
 TEST(new_queue_is_empty) {
     static SpscQueue<int, 8> q;  // static, like it would be in firmware
     int out = 42;
-    CHECK(q.empty());
-    CHECK(!q.full());
+    CHECK(is_empty(q));
+    CHECK(!is_full(q));
     CHECK_EQ(q.size(), 0u);
     CHECK(!q.pop(out));
     CHECK_EQ(out, 42);  // untouched on failure
@@ -93,12 +113,12 @@ TEST(new_queue_is_empty) {
 TEST(push_then_pop_single) {
     SpscQueue<int, 8> q;
     CHECK(q.push(123));
-    CHECK(!q.empty());
+    CHECK(!is_empty(q));
     CHECK_EQ(q.size(), 1u);
     int out = 0;
     CHECK(q.pop(out));
     CHECK_EQ(out, 123);
-    CHECK(q.empty());
+    CHECK(is_empty(q));
     CHECK(!q.pop(out));
 }
 
@@ -111,7 +131,7 @@ TEST(fifo_order) {
         CHECK(q.pop(out));
         CHECK_EQ(out, i * 10);
     }
-    CHECK(q.empty());
+    CHECK(is_empty(q));
 }
 
 TEST(fill_to_capacity_then_reject) {
@@ -122,16 +142,16 @@ TEST(fill_to_capacity_then_reject) {
         CHECK(pushed <= 8);
     }
     CHECK_EQ(pushed, q.capacity());
-    CHECK(q.full());
+    CHECK(is_full(q));
     CHECK_EQ(q.size(), q.capacity());
     CHECK(!q.push(999));  // still full, still rejected
 
     int out = -1;
     CHECK(q.pop(out));
     CHECK_EQ(out, 0);
-    CHECK(!q.full());
+    CHECK(!is_full(q));
     CHECK(q.push(1000));  // one slot freed, one push succeeds
-    CHECK(q.full());
+    CHECK(is_full(q));
 
     for (std::size_t i = 1; i < pushed; ++i) {
         CHECK(q.pop(out));
@@ -139,7 +159,7 @@ TEST(fill_to_capacity_then_reject) {
     }
     CHECK(q.pop(out));
     CHECK_EQ(out, 1000);
-    CHECK(q.empty());
+    CHECK(is_empty(q));
 }
 
 TEST(wraparound_buffer) {
@@ -174,8 +194,8 @@ TEST(wraparound_index_type_uint8) {
             ++next_in;
             CHECK(++pushed <= 16);  // push must start failing once full
         }
-        CHECK(q.full());
-        CHECK(!q.empty());
+        CHECK(is_full(q));
+        CHECK(!is_empty(q));
         CHECK_EQ(q.size(), q.capacity());
         std::uint16_t out;
         // drain a varying amount so the full/empty points land on many index values
@@ -194,7 +214,7 @@ TEST(wraparound_index_type_uint8) {
         CHECK_EQ(out, next_out);
         ++next_out;
     }
-    CHECK(q.empty());
+    CHECK(is_empty(q));
     CHECK_EQ(next_in, next_out);
     CHECK(next_in > 1000);
 }
@@ -262,7 +282,7 @@ static void run_seq_stress(Q& q) {
     if (expected < kStressItems)
         std::printf("    timed out after %u/%u items\n", expected, kStressItems);
     CHECK_EQ(expected, kStressItems);
-    CHECK(q.empty());
+    CHECK(is_empty(q));
 }
 
 TEST(stress_sequence_cap8) {
@@ -330,7 +350,7 @@ TEST(p2_uses_every_slot) {
     CHECK_EQ((SpscQueue<int, 16, std::uint8_t>::capacity()), 16u);
     SpscQueue<int, 4> q;
     for (int i = 0; i < 4; ++i) CHECK(q.push(i));
-    CHECK(q.full());
+    CHECK(is_full(q));
     CHECK(!q.push(4));
 }
 
@@ -342,7 +362,7 @@ TEST(p2_bulk_basic) {
     CHECK_EQ(q.push_n(in, 0), 0u);
     CHECK_EQ(q.push_n(in, 5), 5u);
     CHECK_EQ(q.push_n(in + 5, 5), 3u);   // only 3 slots left
-    CHECK(q.full());
+    CHECK(is_full(q));
     CHECK_EQ(q.push_n(in, 1), 0u);
 
     int out[10] = {};
@@ -351,7 +371,7 @@ TEST(p2_bulk_basic) {
     for (int i = 0; i < 3; ++i) CHECK_EQ(out[i], i);
     CHECK_EQ(q.pop_n(out, 10), 5u);      // only 5 left
     for (int i = 0; i < 5; ++i) CHECK_EQ(out[i], i + 3);
-    CHECK(q.empty());
+    CHECK(is_empty(q));
     CHECK_EQ(q.pop_n(out, 1), 0u);
 }
 

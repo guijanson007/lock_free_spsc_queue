@@ -40,7 +40,7 @@ public:
             return false;
 
 
-        std::construct_at(&data[tailCursor % capacity()].value, item);
+        std::construct_at(&data[tailCursor & (capacity() - 1)].value, item);
 
         m_tail.store(tailCursor + 1, std::memory_order_release);
         return true;
@@ -55,8 +55,8 @@ public:
         if (empty(tailCursor, headCursor))
             return false;
 
-        std::construct_at(&out, data[headCursor % capacity()].value);
-        std::destroy_at(&data[headCursor % capacity()].value);
+        std::construct_at(&out, data[headCursor & (capacity() - 1)].value);
+        std::destroy_at(&data[headCursor & (capacity() - 1)].value);
         m_head.store(headCursor + 1, std::memory_order_release);
         return true;
     }

@@ -14,6 +14,10 @@
 #include <memory>
 #include <type_traits>
 
+#ifndef SPSC_CACHE_LINE
+#define SPSC_CACHE_LINE 64
+#endif
+
 template<typename T, std::size_t Capacity, typename Index = std::uint32_t>
 class SpscQueue
 {
@@ -115,6 +119,6 @@ private:
         ~Slot() noexcept {}
     };
     Slot data[Capacity];
-    std::atomic<std::size_t> m_tail{0};
-    std::atomic<std::size_t> m_head{0};
+    alignas(SPSC_CACHE_LINE) std::atomic<std::size_t> m_tail{0};
+    alignas(SPSC_CACHE_LINE) std::atomic<std::size_t> m_head{0};
 };
